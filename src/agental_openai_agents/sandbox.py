@@ -78,7 +78,7 @@ from agents.sandbox.workspace_paths import coerce_posix_path, posix_path_as_path
 
 logger = logging.getLogger(__name__)
 
-Size = Literal["tiny", "small", "medium", "large"]
+Size = Literal["tiny", "small", "medium", "large", "xlarge"]
 
 #: Where the files API reads and writes on every agental sandbox.
 FILES_ROOT = "/opt/agental"
@@ -120,7 +120,7 @@ class AgentalSandboxClientOptions(BaseSandboxClientOptions):
     name: str | None = None
     #: The template, by its id or its name, that the new sandbox is made from and held to.
     template: str | None = None
-    #: tiny, small, medium or large. Left out, the template's.
+    #: tiny, small, medium, large or xlarge. Left out, the template's.
     size: Size | None = None
     #: One of the account's snapshots to make the new sandbox from.
     snapshot_id: str | None = None
@@ -214,7 +214,8 @@ class AgentalSandboxSession(BaseSandboxSession):
         try:
             await self._sandbox.refresh()
             status = self._sandbox.status
-            if status == "stopped":
+            # A paused one is stopped with its memory kept, and a start carries on from it.
+            if status in ("stopped", "paused"):
                 await self._sandbox.start(max_burst_fee_micros=self.state.max_burst_fee_micros, max_burst_wait=self.state.max_burst_wait)
             elif status in ("error", "deleted"):
                 raise WorkspaceStartError(path=root, context=self._context(reason=f"sandbox_{status}"))

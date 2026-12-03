@@ -472,6 +472,15 @@ def test_a_stopped_sandbox_is_started_when_the_session_starts() -> None:
     asyncio.run(main())
 
 
+def test_a_paused_sandbox_is_started_when_the_session_starts_and_carries_on_from_its_memory() -> None:
+    async def main() -> None:
+        inner, sandbox = session(FakeSandbox(status="paused"))
+        await inner._ensure_backend_started()
+        assert sandbox.lifecycle == ["start"]
+
+    asyncio.run(main())
+
+
 def test_resume_finds_the_sandbox_or_makes_a_new_one() -> None:
     async def main() -> None:
         fake = FakeAgental()
