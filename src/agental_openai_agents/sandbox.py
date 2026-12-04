@@ -898,7 +898,7 @@ def _said(result: ExecResult) -> dict[str, object]:
 
 def _retryable(error: AgentalError) -> bool | None:
     if isinstance(error, ApiError):
-        return error.status == 503 or error.code in ("sandbox_moved", "sandbox_migrating")
+        return error.status == 503 or error.code in ("sandbox_moved", "sandbox_moving")
     return None
 
 
