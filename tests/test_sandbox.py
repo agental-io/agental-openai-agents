@@ -404,7 +404,18 @@ def test_no_time_limit_given_leaves_it_to_the_template() -> None:
     async def main() -> None:
         fake = FakeAgental()
         await client(fake).create(options=AgentalSandboxClientOptions())
-        assert "ttl_seconds" not in fake.sandboxes.made[0]
+        assert "ttl_seconds" not in fake.sandboxes.made[0] and "on_timeout" not in fake.sandboxes.made[0]
+
+    asyncio.run(main())
+
+
+def test_what_the_time_limit_does_is_sent_with_the_create() -> None:
+    async def main() -> None:
+        fake = FakeAgental()
+        made = await client(fake).create(options=AgentalSandboxClientOptions(ttl_seconds=3600, on_timeout="stop"))
+        assert fake.sandboxes.made[0]["ttl_seconds"] == 3600 and fake.sandboxes.made[0]["on_timeout"] == "stop"
+        # Kept in the session's state, so a sandbox made again on resume keeps its disk at the limit too.
+        assert cast(AgentalSandboxSession, made._inner).state.on_timeout == "stop"
 
     asyncio.run(main())
 
@@ -456,6 +467,8 @@ def test_a_sandbox_given_by_its_id_is_left_running_or_stopped() -> None:
         assert there.lifecycle == ["stop"]
         with pytest.raises(ConfigurationError, match="size is for a new sandbox"):
             await client(fake).create(options=AgentalSandboxClientOptions(sandbox_id="sbx_there", size="large"))
+        with pytest.raises(ConfigurationError, match="on_timeout is for a new sandbox"):
+            await client(fake).create(options=AgentalSandboxClientOptions(sandbox_id="sbx_there", on_timeout="stop"))
         with pytest.raises(WorkspaceStartError):
             await client(fake).create(options=AgentalSandboxClientOptions(template="nonesuch"))
 
@@ -485,7 +498,7 @@ def test_resume_finds_the_sandbox_or_makes_a_new_one() -> None:
     async def main() -> None:
         fake = FakeAgental()
         agental_client = client(fake)
-        options = AgentalSandboxClientOptions(stop_on_exit=True, region="eu", ssh_keys=("ssh-ed25519 AAAA me",), max_burst_fee_micros=0)
+        options = AgentalSandboxClientOptions(stop_on_exit=True, region="eu", ssh_keys=("ssh-ed25519 AAAA me",), max_burst_fee_micros=0, on_timeout="stop")
         made = await agental_client.create(options=options)
         payload = json.loads(json.dumps(agental_client.serialize_session_state(made.state)))
         state = agental_client.deserialize_session_state(payload)
@@ -499,7 +512,7 @@ def test_resume_finds_the_sandbox_or_makes_a_new_one() -> None:
         assert replaced.state.sandbox_id == "sbx_2" and replaced.state.workspace_root_ready is False
         # The new one is made as the first was.
         assert fake.sandboxes.made[1]["region"] == "eu" and fake.sandboxes.made[1]["ssh_keys"] == ["ssh-ed25519 AAAA me"]
-        assert fake.sandboxes.made[1]["max_burst_fee_micros"] == 0
+        assert fake.sandboxes.made[1]["max_burst_fee_micros"] == 0 and fake.sandboxes.made[1]["on_timeout"] == "stop"
 
         given = AgentalSandboxSessionState(manifest=Manifest(), snapshot={"type": "noop", "id": "s"}, sandbox_id="sbx_gone", created_by_us=False)
         with pytest.raises(WorkspaceStartError):

@@ -79,6 +79,7 @@ from agents.sandbox.workspace_paths import coerce_posix_path, posix_path_as_path
 logger = logging.getLogger(__name__)
 
 Size = Literal["tiny", "small", "medium", "large", "xlarge"]
+OnTimeout = Literal["delete", "stop", "pause"]
 
 #: Where the files API reads and writes on every agental sandbox.
 FILES_ROOT = "/opt/agental"
@@ -126,9 +127,14 @@ class AgentalSandboxClientOptions(BaseSandboxClientOptions):
     snapshot_id: str | None = None
     #: Addresses the new sandbox may reach on top of its template's outbound rule.
     allow: tuple[str, ...] | None = None
-    #: Seconds the new sandbox runs after a start before the API stops it. Left out, its template's start says, and
-    #: with none there the deployment's default, which on agental.io is none: it runs until it is stopped.
+    #: Seconds the new sandbox runs after a start before its time limit acts: it is deleted, with its disk, unless
+    #: on_timeout says stop or pause. Left out, its template's start says, and with none there the deployment's
+    #: default, which on agental.io is none: it runs until it is stopped.
     ttl_seconds: int | None = None
+    #: What that time limit does: "delete" (with its disk), "stop" (its disk kept) or "pause" (its memory kept too,
+    #: after the account's first top-up, else 409 memory_needs_top_up; never on a spot sandbox, 409
+    #: spot_keeps_no_memory). Left out, its template's start says, and where that says nothing, delete.
+    on_timeout: OnTimeout | None = None
     #: The region to make the new sandbox in, as "eu", or several to try in order, as ("eu", "us"). Left out, the
     #: default region.
     region: str | tuple[str, ...] | None = None
@@ -159,6 +165,7 @@ class AgentalSandboxSessionState(SandboxSessionState):
     snapshot_id: str | None = None
     allow: tuple[str, ...] | None = None
     ttl_seconds: int | None = None
+    on_timeout: OnTimeout | None = None
     region: str | tuple[str, ...] | None = None
     ssh_keys: tuple[str, ...] | None = None
     max_burst_fee_micros: int | None = None
@@ -643,6 +650,7 @@ class AgentalSandboxClient(BaseSandboxClient[AgentalSandboxClientOptions | None]
                         ("snapshot_id", options.snapshot_id),
                         ("allow", options.allow),
                         ("ttl_seconds", options.ttl_seconds),
+                        ("on_timeout", options.on_timeout),
                         ("region", options.region),
                         ("ssh_keys", options.ssh_keys),
                     )
@@ -666,6 +674,7 @@ class AgentalSandboxClient(BaseSandboxClient[AgentalSandboxClientOptions | None]
                     snapshot_id=options.snapshot_id,
                     allow=options.allow,
                     ttl_seconds=options.ttl_seconds,
+                    on_timeout=options.on_timeout,
                     region=options.region,
                     ssh_keys=options.ssh_keys,
                     max_burst_fee_micros=options.max_burst_fee_micros,
@@ -687,6 +696,7 @@ class AgentalSandboxClient(BaseSandboxClient[AgentalSandboxClientOptions | None]
             snapshot_id=options.snapshot_id,
             allow=options.allow,
             ttl_seconds=options.ttl_seconds,
+            on_timeout=options.on_timeout,
             region=options.region,
             ssh_keys=options.ssh_keys,
             max_burst_fee_micros=options.max_burst_fee_micros,
@@ -736,6 +746,7 @@ class AgentalSandboxClient(BaseSandboxClient[AgentalSandboxClientOptions | None]
                 snapshot_id=state.snapshot_id,
                 allow=state.allow,
                 ttl_seconds=state.ttl_seconds,
+                on_timeout=state.on_timeout,
                 region=state.region,
                 ssh_keys=state.ssh_keys,
                 max_burst_fee_micros=state.max_burst_fee_micros,
@@ -773,6 +784,7 @@ async def _make_sandbox(
     snapshot_id: str | None,
     allow: tuple[str, ...] | None,
     ttl_seconds: int | None,
+    on_timeout: OnTimeout | None,
     region: str | tuple[str, ...] | None,
     ssh_keys: tuple[str, ...] | None,
     max_burst_fee_micros: int | None,
@@ -789,6 +801,8 @@ async def _make_sandbox(
     given: dict[str, Any] = {}
     if ttl_seconds is not None:
         given["ttl_seconds"] = ttl_seconds
+    if on_timeout is not None:
+        given["on_timeout"] = on_timeout
     if region is not None:
         given["region"] = region
     if ssh_keys is not None:

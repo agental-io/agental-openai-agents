@@ -46,7 +46,7 @@ Moving from another sandbox client changes only `client=` and `options=`. The ag
 3. Each command the model runs goes to the sandbox, in the workspace and with the manifest's variables, and its output goes back to the model.
 4. When the run ends, the sandbox is deleted. It is billed for the time it ran.
 
-A sandbox on agental.io has no time limit unless you or its template give it one. If your process dies before the run ends, the sandbox goes on running and is billed until you stop it: set `ttl_seconds` as a safety net.
+A sandbox on agental.io has no time limit unless you or its template give it one. If your process dies before the run ends, the sandbox goes on running and is billed until you stop it: set `ttl_seconds` as a safety net. At the limit it is deleted with its disk, unless you set `on_timeout="stop"`: then it is stopped, and its disk is kept, and stored at its price, until you start or delete it.
 
 ## Options
 
@@ -57,7 +57,8 @@ A sandbox on agental.io has no time limit unless you or its template give it one
 | `name` | The sandbox's name. Made up when left out. |
 | `snapshot_id` | Make the sandbox from one of your snapshots. |
 | `allow` | Addresses the sandbox may reach on top of its template's outbound rule. |
-| `ttl_seconds` | Seconds it runs after a start before the API stops it. Left out, the template's start says; with none there, the deployment's default applies, which on agental.io is none, so it runs until it is stopped. |
+| `ttl_seconds` | Seconds it runs after a start before its time limit acts: it is deleted, with its disk, unless `on_timeout` says otherwise. Left out, the template's start says; with none there, the deployment's default applies, which on agental.io is none, so it runs until it is stopped. |
+| `on_timeout` | What that time limit does: `"delete"` (with its disk), `"stop"` (its disk kept, to start again) or `"pause"` (its memory kept too, after the account's first top-up, else 409 `memory_needs_top_up`, and never on a spot sandbox, 409 `spot_keeps_no_memory`). Left out, the template's start says, and where that says nothing, delete. |
 | `region` | The region to make it in, as `"eu"`, or several to try in order, as `("eu", "us")`: it is made in the first with room. Left out, the default region. |
 | `ssh_keys` | OpenSSH public key lines let in as root, on top of the keys its template lets in. They do not turn SSH on: its template or the agental SDK's `ssh.on()` does. |
 | `sandbox_id` | Run in a sandbox you already have. It is not deleted at the end, and the options above, which are for a new one, cannot be given with it. |
