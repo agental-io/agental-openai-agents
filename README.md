@@ -69,7 +69,7 @@ A sandbox on agental.io has no time limit unless you or its template give it one
 
 ## Picking a run up later
 
-With `stop_on_exit=True`, the sandbox is stopped when the run ends, and its disk is kept at 5% of the running price. A run resumed from its state, after an approval for example, starts that sandbox again with the workspace as it was. Without it, the sandbox is deleted, and a resumed run gets a new one, with the workspace put back from the run's snapshot when you gave `SandboxRunConfig` one.
+With `stop_on_exit=True`, the sandbox is stopped when the run ends, and its disk is kept: free for 14 days, then $0.05 a GB a month of what it stores. A run resumed from its state, after an approval for example, starts that sandbox again with the workspace as it was. Without it, the sandbox is deleted, and a resumed run gets a new one, with the workspace put back from the run's snapshot when you gave `SandboxRunConfig` one.
 
 A stopped sandbox stays until you delete it, in the console or with `agental.sandboxes.get(id).delete()`.
 
