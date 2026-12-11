@@ -3,8 +3,12 @@
 Runs an [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/sandbox_agents/) `SandboxAgent` in an [agental.io](https://agental.io) sandbox: a Linux machine of your own. The agent's commands and file edits happen in the sandbox. Your code and the model's calls stay where they are.
 
 ```bash
+python3 -m venv .venv
+. .venv/bin/activate
 pip install agental-openai-agents
 ```
+
+Debian and Ubuntu refuse `pip install` outside a virtual environment, hence the `.venv`. If `python3 -m venv` says `ensurepip` is not available, run `sudo apt install python3-venv` first. On Windows, activate it with `.venv\Scripts\activate`. With [uv](https://docs.astral.sh/uv/), `uv venv` and `uv pip install agental-openai-agents` do the same.
 
 Python 3.10 or later. It depends on `agental`, the agental SDK, and on `openai-agents` 0.24. Each release of this package supports the Agents SDK versions it was tested with, and allows no others, since that SDK's sandbox interface changes often. This package is made by agental, not by OpenAI.
 
@@ -87,6 +91,7 @@ A port in `exposed_ports` gets a public address the first time the agent asks fo
 ## Development
 
 ```bash
+python3 -m venv .venv && . .venv/bin/activate
 pip install -e . pytest mypy
 mypy
 pytest
