@@ -15,7 +15,7 @@ import pytest
 from agental import ApiError, AsyncAgental, AsyncSandbox
 from agental.models import Command, ExecResult as AgentalExecResult, HostRoute
 from agents.sandbox import ExecTimeoutError, ExecTransportError, ExposedPortUnavailableError, Manifest, WorkspaceReadNotFoundError
-from agents.sandbox.errors import ConfigurationError, WorkspaceStartError
+from agents.sandbox.errors import ConfigurationError, InvalidManifestPathError, WorkspaceStartError
 
 from agental_openai_agents import AgentalSandboxClient, AgentalSandboxClientOptions, AgentalSandboxSession, AgentalSandboxSessionState
 from agental_openai_agents.sandbox import _newer, command_script, wire_command
@@ -363,6 +363,41 @@ def test_a_file_elsewhere_is_read_in_parts_through_a_copy() -> None:
         sandbox.answer = lambda wire: said(exit_code=3)
         with pytest.raises(WorkspaceReadNotFoundError):
             await inner._read_file(PurePosixPath("/etc/none"), shown=Path("/etc/none"))
+
+    asyncio.run(main())
+
+
+def test_a_path_is_checked_by_the_agents_sdk_in_the_sandbox(tmp_path: Path) -> None:
+    # The check runs here, in a real sh: openai-agents before 0.28 installs a script for it, and later ones send it each time.
+    async def main() -> None:
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        (workspace / "a.txt").write_bytes(b"hello")
+        (workspace / "out").symlink_to("/etc")
+        inner, sandbox = session(manifest=Manifest(root=str(workspace)), files_root=str(tmp_path))
+        sandbox.files.held["workspace/a.txt"] = b"hello"
+        checks: list[list[str]] = []
+
+        async def run_here(wire: list[str], *, timeout: float | None = None) -> Command:
+            checks.append(wire)
+            ran = await asyncio.create_subprocess_exec(*wire, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            stdout, stderr = await ran.communicate()
+            return command("succeeded", stdout=stdout.decode(), stderr=stderr.decode(), exit_code=ran.returncode)
+
+        sandbox.commands.run = run_here  # type: ignore[method-assign]
+        await inner._ensure_runtime_helpers()
+        at_start = len(checks)
+        assert (await inner.read(Path("a.txt"))).read() == b"hello"
+        with pytest.raises(InvalidManifestPathError):
+            await inner.read(Path("out/passwd"))
+        with pytest.raises(InvalidManifestPathError):
+            await inner.write(Path("out/x"), io.BytesIO(b"x"))
+        assert not sandbox.files.written
+        await asyncio.gather(*(inner.write(Path(f"{n}.txt"), io.BytesIO(b"x")) for n in range(8)))
+        assert len(sandbox.files.written) == 8
+        # Nothing is left to install once the session has started, and each check fits the API's arguments.
+        assert not any("mv -f" in "".join(wire) for wire in checks[at_start:])
+        assert all(len(wire) <= 64 and all(len(part.encode("utf-16-le")) // 2 <= 4096 for part in wire) for wire in checks)
 
     asyncio.run(main())
 

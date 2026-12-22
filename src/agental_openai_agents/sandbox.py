@@ -61,6 +61,7 @@ from agents.sandbox.session import (
     Instrumentation,
     SandboxSession,
     SandboxSessionState,
+    runtime_helpers,
 )
 from agents.sandbox.session.pty_types import (
     PTY_PROCESSES_MAX,
@@ -71,7 +72,6 @@ from agents.sandbox.session.pty_types import (
     resolve_pty_write_yield_time_ms,
     truncate_text_by_tokens,
 )
-from agents.sandbox.session.runtime_helpers import RESOLVE_WORKSPACE_PATH_HELPER, RuntimeHelperScript
 from agents.sandbox.snapshot import SnapshotBase
 from agents.sandbox.util import UnsafeTarMemberError, validate_tarfile
 from agents.sandbox.workspace_paths import coerce_posix_path, posix_path_as_path, sandbox_path_str
@@ -207,8 +207,12 @@ class AgentalSandboxSession(BaseSandboxSession):
 
     # ----- start and end -----
 
-    def _runtime_helpers(self) -> tuple[RuntimeHelperScript, ...]:
-        return (RESOLVE_WORKSPACE_PATH_HELPER,)
+    def _runtime_helpers(self) -> tuple[runtime_helpers.RuntimeHelperScript, ...]:
+        # openai-agents before 0.28 checks a path with a script it installs in the sandbox. That is done as the session
+        # starts: left to the first use, files written at once each install it, and take it from under one another.
+        # From 0.28 the script is sent with each check, and there is nothing to install.
+        helper = getattr(runtime_helpers, "RESOLVE_WORKSPACE_PATH_HELPER", None)
+        return () if helper is None else (helper,)
 
     def _current_runtime_helper_cache_key(self) -> object | None:
         return self.state.sandbox_id

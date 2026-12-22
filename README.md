@@ -10,7 +10,7 @@ pip install agental-openai-agents
 
 Debian and Ubuntu refuse `pip install` outside a virtual environment, hence the `.venv`. If `python3 -m venv` says `ensurepip` is not available, run `sudo apt install python3-venv` first. On Windows, activate it with `.venv\Scripts\activate`. With [uv](https://docs.astral.sh/uv/), `uv venv` and `uv pip install agental-openai-agents` do the same.
 
-Python 3.10 or later. It depends on `agental`, the agental SDK, and on `openai-agents` 0.24. Each release of this package supports the Agents SDK versions it was tested with, and allows no others, since that SDK's sandbox interface changes often. This package is made by agental, not by OpenAI.
+Python 3.10 or later. It depends on `agental-sdk`, the agental SDK, which is imported as `agental`, and on `openai-agents` 0.24 to 0.29. Each release of this package is tested with the newest patch of each of those versions, and allows no later one, since that SDK's sandbox interface changes often. This package is made by agental, not by OpenAI.
 
 ## Start
 
