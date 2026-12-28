@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import os
 import re
 import shlex
 import tarfile
@@ -115,7 +116,8 @@ class AgentalSandboxClientOptions(BaseSandboxClientOptions):
     """
 
     type: Literal["agental"] = "agental"
-    #: An existing sandbox to run in, in place of a new one. It is not deleted when the session ends.
+    #: An existing sandbox to run in, in place of a new one. The adapter leaves its owner's
+    #: capability policy in place and never deletes it on exit, including after a failed recovery snapshot.
     sandbox_id: str | None = None
     #: The new sandbox's name: lowercase letters, digits and hyphens. Made up when left out.
     name: str | None = None
@@ -596,7 +598,7 @@ class AgentalSandboxSession(BaseSandboxSession):
 class AgentalSandboxClient(BaseSandboxClient[AgentalSandboxClientOptions | None]):
     """Makes and resumes sessions in agental sandboxes.
 
-    api_key is read from AGENTAL_API_KEY when left out, and base_url from AGENTAL_API_URL,
+    Outside a sandbox, api_key is read from AGENTAL_API_KEY when left out, and base_url from AGENTAL_API_URL,
     then https://agental.io. With neither given, the key the agental command signed in with
     on this computer is used. agental is a client of the agental SDK to use in their place.
     files_root is where the files API reads and writes on a sandbox: leave it, except against
@@ -618,7 +620,13 @@ class AgentalSandboxClient(BaseSandboxClient[AgentalSandboxClientOptions | None]
     ) -> None:
         super().__init__()
         try:
-            self._agental = agental or AsyncAgental(api_key, base_url=base_url)
+            # This adapter also supports SDKs before 2.0, which implicitly select account
+            # credentials inside a guest. A partial VM identity must fail closed too.
+            if agental is None and not api_key and (
+                os.environ.get("AGENTAL_SANDBOX_ID", "").strip() or os.environ.get("AGENTAL_SANDBOX_TOKEN", "").strip()
+            ):
+                raise AgentalError("Run the orchestrator outside the sandbox. Inside it, use SandboxSelf from agental-sdk 2.")
+            self._agental = agental if agental is not None else AsyncAgental(api_key, base_url=base_url)
         except AgentalError as error:
             raise ConfigurationError(message=str(error), error_code=ErrorCode.SANDBOX_CONFIG_INVALID, op="start", context={"backend": "agental"}) from error
         # A client the caller passed in is theirs to close.

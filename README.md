@@ -14,7 +14,9 @@ Python 3.10 or later. It depends on `agental-sdk`, the agental SDK, which is imp
 
 ## Start
 
-Make an API key in the agental console and put it in `AGENTAL_API_KEY`, next to `OPENAI_API_KEY`.
+Run the orchestrator outside the sandbox. Make an API key in the agental console and put it in `AGENTAL_API_KEY`, next to `OPENAI_API_KEY`. Keep both keys out of the sandbox and its manifest.
+
+**Change in 1.0.** The adapter refuses automatic account sign-in when either `AGENTAL_SANDBOX_ID` or `AGENTAL_SANDBOX_TOKEN` is set, even with an older Python SDK. Run account operations on the external controller. Inside an Agental runner, use the job VM's run identity for its granted actions.
 
 ```python
 import asyncio
@@ -42,6 +44,16 @@ asyncio.run(main())
 ```
 
 Moving from another sandbox client changes only `client=` and `options=`. The agent stays as it is.
+
+## Sandbox identity
+
+This client acts as the external orchestrator. Creating a sandbox through it gives processes there no capability grants. To authorize specific actions, create the sandbox separately with the owner's explicit grants in the console or with `agental-sdk` 2. Then pass `AgentalSandboxClientOptions(sandbox_id=box.id)`. The external owner manages that sandbox's lifetime and can revoke its grants.
+
+Inside the VM, use `agental self capabilities --json` or `SandboxSelf().capabilities()` from `agental-sdk` 2 to read the current limits. Every process in the VM can use the same grants. The adapter's `exposed_ports` option lets the external orchestrator publish a public address independently. Leave it empty when only the sandbox's owner-selected access should apply.
+
+**Irreversible deletion.** Keep `deleteSelf` off unless the user explicitly authorizes it. Any program in a VM with this grant can permanently delete the sandbox and its disk. Saved snapshots remain. Self-deletion cannot pause jobs. The adapter never grants this permission or fills in a confirmation ID. The orchestrator cannot resume a supplied sandbox after self-deletion.
+
+To require recovery, the owner can provision a sandbox with `capabilities={"deleteSelf": {"requireRecoverySnapshot": True}}` in the Python SDK and supply its ID to the adapter. A delegated key needs both `sandbox.delete` and `snapshot.write`. This does not grant ordinary snapshot access. The API verifies a durable disk-only snapshot before deletion. Normal snapshot billing applies until the owner deletes the snapshot. If verification fails, the disk remains and the VM may be stopped. The VM cannot waive the safeguard. This applies only to self-deletion. The adapter's own cleanup is an external account operation.
 
 ## What happens in a run
 

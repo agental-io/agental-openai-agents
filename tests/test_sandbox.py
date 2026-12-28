@@ -430,6 +430,8 @@ def test_a_new_sandbox_is_made_from_the_options_and_deleted_at_the_end() -> None
         assert fake.sandboxes.made[0]["ttl_seconds"] == 7200 and sandbox.ttl is None
         await inner.shutdown()
         await client(fake).delete(made)
+        # External session cleanup gives the VM no deleteSelf authority.
+        assert "capabilities" not in fake.sandboxes.made[0]
         assert sandbox.lifecycle == ["delete"]
 
     asyncio.run(main())
@@ -440,6 +442,7 @@ def test_no_time_limit_given_leaves_it_to_the_template() -> None:
         fake = FakeAgental()
         await client(fake).create(options=AgentalSandboxClientOptions())
         assert "ttl_seconds" not in fake.sandboxes.made[0] and "on_timeout" not in fake.sandboxes.made[0]
+        assert "capabilities" not in fake.sandboxes.made[0]
 
     asyncio.run(main())
 
@@ -546,12 +549,44 @@ def test_resume_finds_the_sandbox_or_makes_a_new_one() -> None:
         replaced = await agental_client.resume(agental_client.deserialize_session_state(payload))
         assert replaced.state.sandbox_id == "sbx_2" and replaced.state.workspace_root_ready is False
         # The new one is made as the first was.
+        assert "capabilities" not in fake.sandboxes.made[1]
         assert fake.sandboxes.made[1]["region"] == "eu" and fake.sandboxes.made[1]["ssh_keys"] == ["ssh-ed25519 AAAA me"]
         assert fake.sandboxes.made[1]["max_burst_fee_micros"] == 0 and fake.sandboxes.made[1]["on_timeout"] == "stop"
 
         given = AgentalSandboxSessionState(manifest=Manifest(), snapshot={"type": "noop", "id": "s"}, sandbox_id="sbx_gone", created_by_us=False)
         with pytest.raises(WorkspaceStartError):
             await agental_client.resume(given)
+
+    asyncio.run(main())
+
+
+def test_failed_self_delete_recovery_never_prompts_adapter_cleanup_to_delete_a_supplied_disk() -> None:
+    async def main() -> None:
+        fake = FakeAgental()
+        external = client(fake)
+        supplied = FakeSandbox("sbx_existing")
+        fake.sandboxes.known[supplied.id] = supplied
+        attached = await external.create(options=AgentalSandboxClientOptions(sandbox_id=supplied.id))
+        # The API stopped the guest but could not verify the required recovery snapshot.
+        supplied.status = "stopped"
+        await external.delete(attached)
+        assert not supplied.lifecycle and not fake.sandboxes.made
+        assert supplied.status == "stopped"
+
+    asyncio.run(main())
+
+
+def test_a_supplied_sandbox_that_deleted_itself_is_never_recreated() -> None:
+    async def main() -> None:
+        fake = FakeAgental()
+        external = client(fake)
+        supplied = FakeSandbox("sbx_existing")
+        fake.sandboxes.known[supplied.id] = supplied
+        attached = await external.create(options=AgentalSandboxClientOptions(sandbox_id=supplied.id))
+        supplied.status = "deleted"
+        with pytest.raises(WorkspaceStartError):
+            await external.resume(attached.state)
+        assert not fake.sandboxes.made and not supplied.lifecycle
 
     asyncio.run(main())
 
@@ -571,11 +606,51 @@ def test_a_port_is_given_its_public_address() -> None:
     asyncio.run(main())
 
 
-def test_the_client_says_when_there_is_no_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_external_orchestrator_says_when_there_is_no_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("AGENTAL_SANDBOX_ID", raising=False)
+    monkeypatch.delenv("AGENTAL_SANDBOX_TOKEN", raising=False)
     monkeypatch.delenv("AGENTAL_API_KEY", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     with pytest.raises(ConfigurationError, match="No API key"):
         AgentalSandboxClient()
+
+
+@pytest.mark.parametrize("sandbox_id,token", [("sbx_job", ""), ("", "ags_sbx_job.1.synthetic"), ("sbx_job", "ags_sbx_job.1.synthetic")])
+def test_guest_job_rejects_implicit_auth_even_with_an_older_sdk(monkeypatch: pytest.MonkeyPatch, sandbox_id: str, token: str) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("AGENTAL_SANDBOX_ID", sandbox_id)
+    monkeypatch.setenv("AGENTAL_SANDBOX_TOKEN", token)
+    monkeypatch.setenv("AGENTAL_API_URL", "https://api.test")
+    monkeypatch.setenv("AGENTAL_API_KEY", "ag_implicit")
+
+    def older_sdk(*args: object, **kwargs: object) -> None:
+        pytest.fail("The adapter let the older client choose ambient account credentials.")
+
+    monkeypatch.setattr("agental_openai_agents.sandbox.AsyncAgental", older_sdk)
+    with pytest.raises(ConfigurationError, match="outside the sandbox"):
+        AgentalSandboxClient()
+    monkeypatch.delenv("AGENTAL_API_KEY")
+    with pytest.raises(ConfigurationError, match="outside the sandbox"):
+        AgentalSandboxClient()
+
+
+def test_explicit_orchestrator_auth_stays_out_of_the_guest_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTAL_SANDBOX_ID", "sbx_parent")
+    monkeypatch.setenv("AGENTAL_SANDBOX_TOKEN", "ags_sbx_parent.2.synthetic")
+    monkeypatch.setenv("AGENTAL_API_KEY", "ag_implicit")
+
+    async def main() -> None:
+        sandboxes = FakeSandboxes()
+        async with AgentalSandboxClient(api_key="ag_explicit", base_url="https://api.test") as external:
+            monkeypatch.setattr(external.agental, "sandboxes", sandboxes)
+            made = await external.create(options=AgentalSandboxClientOptions(exposed_ports=(3000,)))
+        state = cast(AgentalSandboxSession, made._inner).state
+        assert "capabilities" not in sandboxes.made[0]
+        for credential in ("ag_explicit", "ag_implicit", "ags_sbx_parent.2.synthetic"):
+            assert credential not in repr(state.manifest)
+            assert credential not in repr(sandboxes.made)
+
+    asyncio.run(main())
 
 
 def test_options_go_through_json_and_back() -> None:
