@@ -112,7 +112,7 @@ class FakeSandbox:
     async def expose(self, port: int, *, title: str | None = None, public: bool = True) -> HostRoute:
         route = HostRoute(
             id="rt_1", sandbox_id=self.id, port=port, title=title or "", public=public, hidden=False, proxy_path="/p",
-            registered=True, listening=False, proxy="available", url=f"https://{port}-abc.agental.app",
+            registered=True, listening=None, proxy="available", url=f"https://{port}-abc.agental.app",
         )
         self.route_list.append(route)
         return route
